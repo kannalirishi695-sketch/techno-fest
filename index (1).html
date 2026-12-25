@@ -1,0 +1,535 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>GKCE Techno Fest Registration</title>
+<link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@700;800&family=Nunito:wght@500;800&display=swap" rel="stylesheet">
+<style>
+*{box-sizing:border-box}
+body{margin:0;font-family:Nunito,sans-serif;color:#1d1145;min-height:100vh;background:linear-gradient(-45deg,#ff6b6b,#ffd93d,#4ecdc4,#7b5cff);background-size:400% 400%;animation:sky 14s ease infinite;padding:20px}
+@keyframes sky{50%{background-position:100% 50%}}
+main{max-width:640px;margin:auto;text-align:center}
+h1,h2{font-family:'Baloo 2',sans-serif;margin:.3em 0}
+h1{font-size:clamp(2rem,8vw,3.2rem);color:#fff;text-shadow:0 4px 0 #1d1145}
+.card{background:#fff;border:3px solid #1d1145;border-radius:24px;padding:20px;box-shadow:0 8px 0 #1d1145}
+.view{animation:pop .5s cubic-bezier(.2,1.4,.4,1)}
+@keyframes pop{from{opacity:0;transform:scale(.85) translateY(30px)}}
+.total{display:inline-block;margin:6px 0 22px;padding:8px 28px}
+.total b{font:800 3.5rem 'Baloo 2';display:block;line-height:1.1}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:18px}
+button{font:800 1.05rem Nunito,sans-serif;color:#1d1145;background:#ffd93d;border:3px solid #1d1145;border-radius:16px;padding:13px 18px;cursor:pointer;box-shadow:0 5px 0 #1d1145;transition:transform .15s}
+button:hover{transform:translateY(-4px) rotate(-1deg)}
+button:active{transform:translateY(3px)}
+button:disabled{opacity:.5}
+button:focus-visible,input:focus,select:focus{outline:4px solid #7b5cff}
+.tile{font-size:1.2rem;padding:24px 8px}
+.tile span{display:block;font-size:3rem;animation:bob 2s ease-in-out infinite}
+@keyframes bob{50%{transform:translateY(-8px) rotate(6deg)}}
+label{display:block;text-align:left;font-weight:800;margin-top:12px}
+input,select{width:100%;font:500 1rem Nunito,sans-serif;padding:11px;border:2px solid #1d1145;border-radius:12px;margin-top:4px}
+form button{margin-top:18px;width:100%}
+#back{margin-bottom:16px;background:#fff}
+#qr{display:flex;justify-content:center;margin:16px}
+#who{font:800 1.4rem 'Baloo 2',sans-serif;margin:0 0 16px;white-space:pre-line;overflow-wrap:anywhere}
+.pay{border:2px dashed #1d1145;border-radius:16px;padding:12px;margin-top:16px}
+#payqr{display:flex;justify-content:center;margin:10px}
+#note{background:#fff;border-radius:10px;padding:8px;font-size:.9rem}
+.confetti{position:fixed;top:-12px;width:10px;height:14px;animation:fall 2.5s linear forwards;pointer-events:none}
+@keyframes fall{to{transform:translateY(110vh) rotate(720deg)}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+.entry{text-align:left;margin-top:14px;overflow-wrap:anywhere}
+.entry p{margin:4px 0}
+.entry button{background:#ff6b6b;margin-top:8px}
+#adminBtn{position:absolute;top:12px;right:12px;background:#fff;padding:8px 14px}
+main{padding-top:48px}
+#voteBtn{position:absolute;top:12px;left:12px;margin:0;background:#fff;padding:8px 14px}
+input[name=member],input[name=branch]{text-transform:uppercase}
+#credit{position:fixed;left:12px;bottom:10px;margin:0;font-weight:800;background:#fff;border-radius:10px;padding:4px 10px}
+body{padding-bottom:56px}
+</style>
+</head>
+<body>
+<main>
+  <h1>GKCE Techno Fest</h1>
+  <p id="note" hidden>Cannot connect to the database. Check your internet, turn off ad blockers and reload the page.</p>
+  <div class="card total"><b id="count">…</b>total participants</div>
+  <section id="app"></section>
+  <button id="adminBtn" onclick="location.hash='admin'">Admin</button>
+  <button id="voteBtn" onclick="location.hash='vote'">🗳️ Vote</button>
+</main>
+<p id="credit">ART BY RISHI</p>
+
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script>
+// Firebase settings
+const firebaseConfig = {
+  apiKey: "AIzaSyDKOJ-SoxUmTrejCRKo57yTtpr4EF5qlXI",
+  authDomain: "gkce-techno-fest.firebaseapp.com",
+  projectId: "gkce-techno-fest",
+  storageBucket: "gkce-techno-fest.firebasestorage.app",
+  messagingSenderId: "298139669395",
+  appId: "1:298139669395:web:f207dab0883d26fc3b0e66"
+};
+
+const ADMIN_USER = "gokulakrishna@263";
+const ADMIN_EMAIL = "gokulakrishna263@gkce-fest.com"; // the password is stored in Firebase, not here
+
+const FEE = 50; // rupees per student
+const UPI_PATTERN = /^[\w.\-]+@[\w.\-]+$/;
+const $ = id => document.getElementById(id);
+let db, auth, voterDb, voter, stops = [];
+
+if (window.firebase && firebase.firestore && firebase.auth) {
+  firebase.initializeApp(firebaseConfig);
+  db = firebase.firestore();
+  db._delegate._databaseId.database = "default"; // use the database named "default"
+  auth = firebase.auth();
+  // separate connection for voters, so voting never logs the admin out
+  const voterApp = firebase.initializeApp(firebaseConfig, "voter");
+  voterDb = voterApp.firestore();
+  voterDb._delegate._databaseId.database = "default";
+  voter = voterApp.auth();
+  db.doc("stats/total").onSnapshot(
+    s => $("count").textContent = s.exists ? s.data().count : 0,
+    () => $("count").textContent = "?");
+  auth.onAuthStateChanged(() => { if (location.hash === "#admin") render(); });
+} else {
+  $("note").hidden = false;
+  $("count").textContent = "?";
+}
+
+const addToTotal = n => ({ count: firebase.firestore.FieldValue.increment(n) });
+
+// unused number: 1-99 first, then 100-200
+async function freeNumber() {
+  const used = new Set((await db.collection("projects").get()).docs.map(d => d.id));
+  for (const [low, high] of [[1, 99], [100, 200]]) {
+    const free = [];
+    for (let n = low; n <= high; n++) if (!used.has(String(n))) free.push(n);
+    if (free.length) return free[Math.floor(Math.random() * free.length)];
+  }
+  throw new Error("All 200 project numbers are used");
+}
+
+async function save(entry) {
+  const ref = db.collection("registrations").doc(); // unique ID
+  for (let attempt = 1; ; attempt++) {
+    const number = entry.event === "Project" ? await freeNumber() : null;
+    const batch = db.batch();
+    batch.set(ref, { ...entry, ...(number && { number }), time: firebase.firestore.FieldValue.serverTimestamp() });
+    if (number) batch.set(db.doc("projects/" + number), { title: entry.title, reg: ref.id });
+    batch.set(db.doc("stats/total"), addToTotal(entry.members.length), { merge: true });
+    try {
+      await batch.commit();
+      return { id: ref.id, number };
+    } catch (err) {
+      if (!number || attempt === 3) throw err; // retry if someone took the same number
+    }
+  }
+}
+
+// what voters see for one registration
+const eventKey = name => Object.keys(EVENTS).find(k => EVENTS[k][1] === name);
+const votingEntry = (r, number) =>
+  ({ event: eventKey(r.event), title: r.title || "", members: r.members, number: number || null });
+
+// adds older registrations to the voting list (and numbers old projects)
+async function syncEntries() {
+  const snap = await db.collection("registrations").get();
+  const done = new Set((await db.collection("entries").get()).docs.map(d => d.id));
+  for (const d of snap.docs) {
+    const r = d.data();
+    let number = r.number;
+    const needsNumber = r.event === "Project" && !number;
+    if (!r.paid && done.has(d.id)) await db.doc("entries/" + d.id).delete();
+    if ((!r.paid || done.has(d.id)) && !needsNumber) continue;
+    const batch = db.batch();
+    if (needsNumber) {
+      number = await freeNumber();
+      batch.set(db.doc("projects/" + number), { title: r.title, reg: d.id });
+      batch.update(d.ref, { number });
+    }
+    if (r.paid) batch.set(db.doc("entries/" + d.id), votingEntry(r, number));
+    await batch.commit();
+  }
+}
+
+// deletes a registration's voting entry, its votes and its project number
+async function removeVoting(id, number) {
+  const votes = await db.collection("ballots").where("choice", "==", id).get();
+  await Promise.all(votes.docs.map(d => d.ref.delete()));
+  await db.doc("entries/" + id).delete();
+  if (number) await db.doc("projects/" + number).delete();
+}
+
+const entryText = e =>
+  (e.number ? "#" + e.number + " " : "") + (e.title ? e.title + " — " : "") + e.members.join(", ");
+
+// marks the payment as received and adds the team to the voting list
+function acceptPayment(id, r) {
+  const batch = db.batch();
+  batch.update(db.doc("registrations/" + id), { paid: true });
+  batch.set(db.doc("entries/" + id), votingEntry(r, r.number));
+  return batch.commit();
+}
+
+// one Excel row for each student
+function downloadExcel(docs) {
+  if (!window.XLSX) return alert("Excel tool did not load. Reload the page and try again.");
+  const rows = [["Event", "Student name", "Branch", "Year", "Title", "Project number", "Team members",
+    "Fee (Rs)", "Payment", "UPI transaction ID", "Registration ID", "Registered on"]];
+  docs.forEach(d => {
+    const r = d.data();
+    r.members.forEach(name => rows.push([r.event, name, r.branch, r.year, r.title || "", r.number || "",
+      r.members.join(", "), FEE, r.paid ? "Accepted" : "Pending", r.utr || "", d.id,
+      r.time ? r.time.toDate().toLocaleString("en-IN") : ""]));
+  });
+  const sheet = XLSX.utils.aoa_to_sheet(rows);
+  sheet["!cols"] = rows[0].map(h => ({ wch: Math.max(14, h.length + 2) }));
+  const book = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(book, sheet, "Students");
+  XLSX.writeFile(book, "techno-fest-students.xlsx");
+}
+
+function removeEntry(id) {
+  const ref = db.collection("registrations").doc(id);
+  return db.runTransaction(async t => {
+    const snap = await t.get(ref);
+    if (!snap.exists) return;
+    t.delete(ref);
+    t.set(db.doc("stats/total"), addToTotal(-snap.data().members.length), { merge: true });
+  });
+}
+
+function renderAdmin() {
+  const app = $("app");
+  const home = `<button id="back" onclick="location.hash=''">Home</button>`;
+  if (!auth) { app.innerHTML = home; return; }
+
+  if (!auth.currentUser || auth.currentUser.email !== ADMIN_EMAIL) {
+    app.innerHTML = `<div class="view">${home}<form class="card"><h2>🔐 Admin login</h2>
+      <label>Username<input name="user" required autocomplete="username"></label>
+      <label>Password<input name="pass" type="password" required autocomplete="current-password"></label>
+      <button>Log in</button></form></div>`;
+    app.querySelector("form").onsubmit = async e => {
+      e.preventDefault();
+      const f = e.target.elements;
+      if (f.user.value.trim() !== ADMIN_USER) return alert("Wrong username or password.");
+      try {
+        await auth.setPersistence(firebase.auth.Auth.Persistence.SESSION);
+        await auth.signInWithEmailAndPassword(ADMIN_EMAIL, f.pass.value);
+      } catch (err) {
+        console.error(err);
+        alert("Login failed: " + err.code);
+      }
+    };
+    return;
+  }
+
+  app.innerHTML = `<div class="view">${home} <button id="out">Log out</button>
+    <div class="card"><h2>🗳️ Voting</h2><p id="status">Loading…</p><button id="toggle" disabled>…</button><div id="results"></div></div><br><br>
+    <div class="card"><h2>💰 Payment settings</h2>
+      <label>UPI ID that receives money<input id="upi" placeholder="9876543210@ybl" maxlength="80"></label>
+      <label>Receiver name<input id="payee" maxlength="50"></label><br><button id="saveUpi">Save</button></div><br><br>
+    <div class="card"><h2>Participant details</h2><p id="money"></p><button id="excel" disabled>⬇️ Download Excel</button><div id="list">Loading…</div></div></div>`;
+  $("out").onclick = () => auth.signOut();
+
+  const make = (tag, text, parent) => {
+    const el = document.createElement(tag);
+    el.textContent = text;
+    parent.appendChild(el);
+    return el;
+  };
+  let open = false, entries = [], votes = [];
+  const showResults = () => {
+    const box = $("results");
+    box.textContent = "";
+    const count = e => votes.filter(v => v.data().choice === e.id).length;
+    Object.entries(EVENTS).forEach(([key, [icon, name]]) => {
+      make("h2", icon + " " + name, box);
+      const rows = entries.filter(e => e.data().event === key).sort((a, b) => count(b) - count(a));
+      if (!rows.length) make("p", "No entries yet.", box);
+      rows.forEach((e, i) => make("p", (i + 1) + ". " + entryText(e.data()) + ": " + count(e) + " vote(s)", box));
+    });
+  };
+  const fail = err => $("status").textContent = "Voting error: " + err.code + ". Check your Firestore rules.";
+  stops.push(
+    db.doc("settings/voting").onSnapshot(s => {
+      open = s.exists && s.data().open;
+      $("status").textContent = open ? "Voting is OPEN" : "Voting is CLOSED";
+      $("toggle").textContent = open ? "Stop voting" : "Start voting";
+      $("toggle").disabled = false;
+    }, fail),
+    db.collection("entries").onSnapshot(s => { entries = s.docs; showResults(); }, fail),
+    db.collection("ballots").onSnapshot(s => { votes = s.docs; showResults(); }, fail));
+  $("toggle").onclick = async () => {
+    $("toggle").disabled = true;
+    try {
+      if (!open) await syncEntries();
+      await db.doc("settings/voting").set({ open: !open });
+    } catch (err) { console.error(err); alert("Could not change voting: " + (err.code || err.message)); }
+    $("toggle").disabled = false;
+  };
+
+  db.doc("settings/payment").get().then(s => {
+    if (s.exists && $("upi")) { $("upi").value = s.data().upi; $("payee").value = s.data().name; }
+  }).catch(err => console.error(err));
+  $("saveUpi").onclick = async () => {
+    const upi = $("upi").value.trim(), name = $("payee").value.trim();
+    if (!UPI_PATTERN.test(upi)) return alert("Enter a UPI ID such as 9876543210@ybl, not only a phone number.");
+    try { await db.doc("settings/payment").set({ upi, name }); alert("Saved."); }
+    catch (err) { console.error(err); alert("Could not save: " + err.code); }
+  };
+
+  stops.push(db.collection("registrations").onSnapshot(snap => {
+    const students = docs => docs.reduce((sum, d) => sum + d.data().members.length, 0);
+    const accepted = snap.docs.filter(d => d.data().paid);
+    $("money").textContent = "Accepted: ₹" + students(accepted) * FEE + " | Pending: ₹" +
+      (students(snap.docs) - students(accepted)) * FEE;
+    $("excel").disabled = snap.empty;
+    $("excel").onclick = () => downloadExcel(snap.docs);
+    const list = $("list");
+    list.textContent = snap.empty ? "No registrations yet." : "";
+    Object.values(EVENTS).forEach(([icon, name]) => {
+      const docs = snap.docs.filter(d => d.data().event === name);
+      if (!docs.length) return;
+      make("h2", icon + " " + name + " (" + docs.length + ")", list);
+      docs.forEach(d => {
+        const r = d.data();
+        const box = make("div", "", list);
+        box.className = "card entry";
+        make("p", "Names: " + r.members.join(", "), box);
+        make("p", "Branch: " + r.branch + " | Year: " + r.year, box);
+        if (r.title) make("p", "Title: " + r.title, box);
+        if (r.number) make("p", "Project number: " + r.number, box);
+        make("p", "ID: " + d.id, box);
+        make("p", "Fee: ₹" + r.members.length * FEE + " | UPI transaction ID: " + (r.utr || "none"), box);
+        make("p", r.paid ? "✅ Payment accepted" : "⏳ Payment pending", box);
+        if (r.utr && snap.docs.filter(x => x.data().utr === r.utr).length > 1)
+          make("p", "⚠️ This transaction ID is used more than once.", box);
+        if (!r.paid) {
+          const ok = make("button", "Accept payment", box);
+          ok.style.background = "#4ecdc4";
+          ok.onclick = async () => {
+            if (!confirm("Did you receive ₹" + r.members.length * FEE + " with transaction ID " + (r.utr || "none") + "?")) return;
+            ok.disabled = true;
+            try { await acceptPayment(d.id, r); }
+            catch (err) { console.error(err); alert("Could not accept: " + err.code); ok.disabled = false; }
+          };
+          make("span", " ", box);
+        }
+        const del = make("button", "Delete", box);
+        del.onclick = async () => {
+          if (!confirm("Delete the entry of " + r.members.join(", ") + "?")) return;
+          del.disabled = true;
+          try {
+            await removeVoting(d.id, r.number);
+            await removeEntry(d.id);
+          }
+          catch (err) { console.error(err); alert("Could not delete: " + err.code); del.disabled = false; }
+        };
+      });
+    });
+  }, err => $("list").textContent = "Cannot load entries: " + err.code + ". Check your Firestore rules."));
+}
+
+const EVENTS = { ppt: ["📊", "Paper presentation"], project: ["🛠️", "Project"], car: ["🏎️", "Car racing"], quiz: ["🧠", "Quiz"] };
+const tile = (hash, icon, text) =>
+  `<button class="tile" onclick="location.hash='${hash}'"><span>${icon}</span>${text}</button>`;
+const field = (name, text) => `<label>${text}<input name="${name}" required maxlength="100"></label>`;
+
+function renderVote() {
+  const app = $("app");
+  app.innerHTML = `<div class="view"><button id="back" onclick="location.hash=''">Home</button>
+    <div class="card"><h2>🗳️ Vote</h2><p id="msg">Loading…</p><div id="plist"></div></div></div>`;
+  if (!voter) return;
+  const msg = $("msg"), list = $("plist");
+  let open = false, entries = [], mine = {}, busy = false, uid;
+  const fail = err => { console.error(err); msg.textContent = "Cannot load voting: " + err.code; };
+  const make = (tag, text, parent) => {
+    const el = document.createElement(tag);
+    el.textContent = text;
+    parent.appendChild(el);
+    return el;
+  };
+  const draw = () => {
+    msg.textContent = open ? "You have one vote in each event. Choose carefully." : "Voting is closed.";
+    list.textContent = "";
+    Object.entries(EVENTS).forEach(([key, [icon, name]]) => {
+      make("h2", icon + " " + name + (mine[key] ? " ✅" : ""), list);
+      const rows = entries.filter(e => e.data().event === key)
+        .sort((a, b) => (a.data().number || 0) - (b.data().number || 0));
+      if (!rows.length) make("p", "No entries yet.", list);
+      rows.forEach(e => {
+        const box = make("div", "", list);
+        box.className = "card entry";
+        make("p", entryText(e.data()), box);
+        const button = make("button", mine[key] === e.id ? "✅ Your vote" : "Vote", box);
+        button.disabled = !open || !!mine[key] || busy;
+        button.onclick = async () => {
+          if (!confirm("Vote for " + entryText(e.data()) + " in " + name + "? You cannot change it.")) return;
+          busy = true; draw();
+          try { await voterDb.doc("ballots/" + uid + "_" + key).set({ event: key, choice: e.id }); }
+          catch (err) { console.error(err); alert("Vote not saved: " + err.code); }
+          busy = false; draw();
+        };
+      });
+    });
+  };
+  const start = user => {
+    if (!msg.isConnected) return;
+    uid = user.uid;
+    stops.push(
+      ...Object.keys(EVENTS).map(key => voterDb.doc("ballots/" + uid + "_" + key)
+        .onSnapshot(s => { mine[key] = s.exists ? s.data().choice : null; draw(); }, fail)),
+      voterDb.doc("settings/voting").onSnapshot(s => { open = s.exists && s.data().open; draw(); }, fail),
+      voterDb.collection("entries").onSnapshot(s => { entries = s.docs; draw(); }, fail));
+  };
+  const unsubscribe = voter.onAuthStateChanged(async user => {
+    unsubscribe();
+    try { start(user || (await voter.signInAnonymously()).user); }
+    catch (err) { fail(err); }
+  });
+}
+
+function render() {
+  const ev = location.hash.slice(1);
+  const app = $("app");
+  stops.forEach(stop => stop());
+  stops = [];
+  $("adminBtn").hidden = ev === "admin" || ev === "vote" || !!EVENTS[ev]; // show only on home page
+  $("voteBtn").hidden = $("credit").hidden = $("adminBtn").hidden;
+  if (ev === "admin") return renderAdmin();
+  if (ev === "vote") return renderVote();
+  if (!EVENTS[ev]) {
+    app.innerHTML = `<div class="view grid">${Object.entries(EVENTS).map(([k, v]) => tile(k, ...v)).join("")}</div>`;
+    return;
+  }
+  const [icon, title] = EVENTS[ev];
+  const titled = ev === "ppt" || ev === "project";
+  const back = `<button id="back" onclick="location.hash=''">Back</button>`;
+  app.innerHTML = `<div class="view">${back}<form class="card"><h2>${icon} ${title}</h2>
+    <div id="names"></div>
+    ${ev !== "quiz" ? '<button type="button" id="add">+ Add member</button>' : ""}
+    ${field("branch", "Branch")}
+    <label>Year<select name="year" required><option value="">Choose year</option>
+      <option>1st</option><option>2nd</option><option>3rd</option><option>4th</option></select></label>
+    ${titled ? field("title", "Title of " + (ev === "ppt" ? "PPT" : "project")) : ""}
+    <div class="pay"><h2 id="amount"></h2><p id="payinfo">Loading payment details…</p><div id="payqr"></div>
+      <a id="paylink" hidden>Tap here to pay with a UPI app</a>
+      <label>UPI transaction ID (12 digits, after paying)<input name="utr" required inputmode="numeric" pattern="[0-9]{12}" maxlength="12"></label></div>
+    <button disabled>Submit</button></form></div>`;
+
+  const names = $("names");
+  let payment = null;
+  const showPayment = () => {
+    const amount = names.children.length * FEE;
+    $("amount").textContent = "Pay ₹" + amount + " (₹" + FEE + " × " + names.children.length + " students)";
+    $("payqr").textContent = "";
+    $("paylink").hidden = !payment;
+    if (!payment) return;
+    const link = "upi://pay?pa=" + payment.upi + "&pn=" + encodeURIComponent(payment.name || "Techno Fest") +
+      "&am=" + amount + "&cu=INR&tn=TechnoFest";
+    $("paylink").href = link;
+    $("payinfo").textContent = "Scan to pay, or send to UPI ID: " + payment.upi;
+    if (window.QRCode) new QRCode($("payqr"), { text: link, width: 200, height: 200, correctLevel: QRCode.CorrectLevel.M });
+  };
+  const addName = () => {
+    const n = names.children.length + 1;
+    names.insertAdjacentHTML("beforeend", field("member", "Member " + n + " name"));
+    if (n === 6 && $("add")) $("add").hidden = true;
+    showPayment();
+  };
+  const start = ev === "quiz" ? 6 : 2;
+  for (let i = 0; i < start; i++) addName();
+  if ($("add")) $("add").onclick = addName;
+
+  if (db) stops.push(db.doc("settings/payment").onSnapshot(s => {
+    payment = s.exists && UPI_PATTERN.test(s.data().upi) ? s.data() : null;
+    if (!payment) $("payinfo").textContent = "Payment is not set up yet. Please ask the organiser.";
+    app.querySelector("form button:not([type])").disabled = !payment;
+    showPayment();
+  }, err => $("payinfo").textContent = "Cannot load payment details: " + err.code));
+
+  app.querySelector("form").onsubmit = async e => {
+    e.preventDefault();
+    const form = e.target, button = form.querySelector("button:not([type])");
+    const data = new FormData(form);
+    const members = data.getAll("member").map(s => s.trim().toUpperCase());
+    if (members.some(m => !m)) return alert("Please fill in every name.");
+    button.disabled = true;
+    button.textContent = "Saving…";
+    try {
+      const { id, number } = await save({ event: title, type: "team", members,
+        utr: data.get("utr"), amount: members.length * FEE, paid: false,
+        branch: data.get("branch").trim().toUpperCase(), year: data.get("year"), title: data.get("title") || "" });
+      if (form.isConnected) success(title, id, number, members, (data.get("title") || "").trim());
+    } catch (err) {
+      console.error(err);
+      alert("Could not save. Check your internet and try again.");
+      button.disabled = false;
+      button.textContent = "Submit";
+    }
+  };
+}
+
+function success(title, id, number, members, name) {
+  const label = name ? (title === "Project" ? "Project: " : "PPT: ") + name : "";
+  const shown = label ? [label, ...members] : members;
+  $("app").innerHTML = `<div class="view card"><h2>🎉 You're registered!</h2><p id="info"></p>
+    <p>⏳ Payment pending. The organiser will check it and accept.</p><div id="qr"></div><p id="who"></p><button id="dl">Download QR</button> <button onclick="location.hash=''">Home</button></div>`;
+  $("info").textContent = title + (number ? " | Project number: " + number : "") + " | ID: " + id;
+  if (window.QRCode) {
+    const make = text => new QRCode($("qr"), { text: unescape(encodeURIComponent(text)), width: 200, height: 200, correctLevel: QRCode.CorrectLevel.M });
+    try { make("FEST|" + title + "|" + id + "|" + shown.join(", ")); }
+    catch (err) { $("qr").textContent = ""; make("FEST|" + title + "|" + id); } // names too long for one QR
+  }
+  $("who").textContent = shown.join("\n"); // project name and member names under the QR
+  $("dl").onclick = () => {
+    const src = $("qr").querySelector("canvas");
+    if (!src) return alert("Take a screenshot to keep your ID.");
+    const c = document.createElement("canvas"), g = c.getContext("2d");
+    const font = "bold 16px sans-serif";
+    g.font = font;
+    const lines = [];
+    shown.forEach(text => { // break long names into lines that fit
+      let line = "";
+      for (const ch of text) {
+        if (line && g.measureText(line + ch).width > 220) { lines.push(line); line = ""; }
+        line += ch;
+      }
+      lines.push(line);
+    });
+    c.width = 240;
+    c.height = 240 + lines.length * 22; // resizing resets the canvas settings
+    g.fillStyle = "#fff";
+    g.fillRect(0, 0, c.width, c.height);
+    g.drawImage(src, 20, 20);
+    g.fillStyle = "#000";
+    g.font = font;
+    g.textAlign = "center";
+    lines.forEach((line, i) => g.fillText(line, 120, 244 + i * 22));
+    const a = document.createElement("a");
+    a.href = c.toDataURL();
+    a.download = "fest-" + id + ".png";
+    a.click();
+  };
+  for (let i = 0; i < 60; i++) {
+    const p = document.createElement("i");
+    p.className = "confetti";
+    p.style.cssText = `left:${Math.random() * 100}%;background:hsl(${Math.random() * 360} 90% 55%);animation-delay:${Math.random()}s`;
+    document.body.appendChild(p);
+    setTimeout(() => p.remove(), 4000);
+  }
+}
+
+window.onhashchange = render;
+render();
+</script>
+</body>
+</html>
